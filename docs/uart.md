@@ -131,7 +131,8 @@ Focused qualifier (for **development/debugging only**):
 **Release qualification must use one command**, not this focused script:
 
 ```bash
-./scripts/stm32h755_test_campaign.sh /path/to/STM32CubeH7 --release --clean
+./scripts/stm32h755_test_campaign.sh /path/to/STM32CubeH7 --release --clean \
+  --uart-device /dev/serial/by-id/<adapter>
 ```
 
 The full campaign invokes the **same** CM7/CM4 UART firmware and GDB verifier as acceptance cases; the verifier checks v0.2.0 try-read/write, IRQ-buffered RX, overflow and ownership guards. Both UART logs are included in the single evidence archive alongside all other peripherals.
@@ -145,3 +146,44 @@ Arduino D1 / TX / PB6 <-> Arduino D0 / RX / PB7
 Both CM7 and CM4 qualify the original timeout/framing/byte-equality behavior plus development-branch immediate I/O and interrupt-ring loopback, including full-buffer overflow accounting. A physical Pi/host sustained-load test remains pending.
 
 UART is part of the standing **40/40 PASS** STM32H755 regression baseline at DAS commit `737863075dfed78f73f99ae58f6e0ca52ffea93e`.
+
+## External USART1 load qualification (#38)
+
+The development candidate adds one release-only physical acceptance case, plus
+a focused debugging profile (not a release gate). Use a Linux host with a
+**3.3 V TTL** USB serial adapter supporting BREAK or a suitable GPIO UART.
+Do not connect a 5 V or RS-232 adapter, and do not connect its power wire.
+Remove the D1–D0 loopback before connecting adapter TX → D0/PB7, RX →
+D1/PB6, GND → GND. The campaign prompts for this transition after the
+existing loopbacks and watchdog tests. No other jumper changes are required.
+
+```bash
+./scripts/stm32h755_test_campaign.sh /path/to/STM32CubeH7 \
+  --uart-external-debug --clean --uart-device /dev/serial/by-id/<adapter>
+```
+
+For release use the same runner with `--release --clean --uart-device ...`
+and the wired `--eth-iface`. Expected release count is 50; focused count is 1.
+No physical acceptance is claimed until both host and GDB logs pass.
+
+The host and firmware use deterministic indexed byte patterns at 115200 8N1:
+32 KiB sustained RX (target elapsed 2700–3500 ms, at least 9362 B/s over the
+measured phase including the initial ACK and host turnaround), 384 bytes into a 256-byte undrained ring (exactly 128
+dropped and original prefix preserved), 512-byte recovery without resetting
+the ring, BREAK injection and 512-byte post-error recovery, and 4 KiB TX.
+Each phase has a finite deadline. Host uses Linux termios and no pip packages.
+Only CM7 is exercised externally; the existing CM4 loopback remains separate.
+
+DWT instrumentation in a **fixture-only** USART1 handler forwards to the DAS
+service and records total/max service cycles and call count. Foreground
+sampling records total/max service-loop cycles and observed ring occupancy;
+it is not a true occupancy high-water mark. Divide measured cycle totals
+by core Hz × elapsed wall time to obtain observed service fractions, not
+total CPU utilization (foreground timing can include interrupt preemption).
+Entry/exit overhead and higher-priority preemption affect measurements.
+No analytical WCET, stack bound, simultaneous bidirectional saturation,
+Pi-specific integration or HardRT scheduling claim is made.
+
+The fixture also records a sampled MSP depth from the configured linker stack top
+at the foreground loop and UART ISR entry. This is a lower bound on observed
+stack use, not a watermark or a worst-case stack requirement.

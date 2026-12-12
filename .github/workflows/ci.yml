@@ -41,6 +41,9 @@ jobs:
           bash -n scripts/stm32h755_eth_test.sh
           bash -n scripts/build_and_flash_eth_raw.sh
           python3 -m py_compile scripts/host/stm32h755_eth_traffic.py
+          python3 -m py_compile scripts/host/stm32h755_uart_external.py
+      - name: External UART host protocol regression (PTY, not hardware)
+        run: python3 tests/host/uart_external_host_test.py
       - name: Compile public headers without vendor includes
         run: |
           cc -std=c11 -Wall -Wextra -Werror -pedantic \

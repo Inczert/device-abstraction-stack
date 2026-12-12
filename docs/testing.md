@@ -63,10 +63,11 @@ The **single release qualification command** for v0.2.0 development is:
 
 ```bash
 ./scripts/stm32h755_test_campaign.sh /path/to/STM32CubeH7 \
-  --release --clean --eth-iface <linux-interface>
+  --release --clean --eth-iface <linux-interface> \
+  --uart-device /dev/serial/by-id/<adapter>
 ```
 
-`--release` fails closed unless the DAS and STM32CubeH7 Git checkouts are clean, and refuses stale ELF reuse via `--no-build`. One invocation performs **four host contracts** (public headers, common time, DMA-handle regression, UART RX-ring regression) **plus the 40 established static/physical acceptance cases**, for **49 expected PASS / 0 FAIL / exit 0** on the current v0.2.0 UART + HSEM feature candidate (40 baseline static/physical cases + 2 physical HSEM cases + 1 autonomous boot/HSEM case + 2 per-core IWDG reset-cause cases + 4 host contracts). The integrated autonomous CM4 check is qualified for `BOOT_CM4=1`; startup with disabled CM4 autoboot remains unqualified. The new IWDG reset case is registered but **not yet physically qualified**. The acceptance count must evolve when other *real* hardware features are added.
+`--release` fails closed unless DAS and STM32CubeH7 Git trees are clean, a writable external UART device is supplied and `--no-build` is absent. One invocation requires **50 PASS / 0 FAIL / exit 0** (40 baseline static/physical + 2 HSEM + 1 autonomous CM4 boot + 2 watchdog/reset-cause + 1 external UART + 4 host contracts). The previous merged candidate passed 49/49 plus the focused gated-boot 1/1 at `51a40665`; the new external UART case remains unqualified. The separate `--cm4-boot-gated` development profile still expects one PASS with `BOOT_CM4=0`.
 
 The original `--clean` without `--release` remains a convenient complete **hardware development** campaign, with its updated 45-case count. All its sub-tests are already included; there is no separate manual UART release test.
 
@@ -80,7 +81,8 @@ git -C /home/dev/STM32Cube/Repository/STM32CubeH7/ rev-parse HEAD
 ./scripts/stm32h755_test_campaign.sh \
   /home/dev/STM32Cube/Repository/STM32CubeH7/ \
   --release --clean \
-  --eth-iface <linux-interface>
+  --eth-iface <linux-interface> \
+  --uart-device /dev/serial/by-id/<adapter>
 ```
 
 Select the Linux NIC physically wired to board CN14; the interface default `enp0s31f6` is only the previously qualified host's name. The script checks that the supplied NIC exists before starting the campaign.
@@ -100,7 +102,7 @@ Install the persistent fixtures before starting:
 ```text
 NUCLEO-H755ZI-Q connected through ST-LINK USB
 
-jumper A, leave connected:
+jumper A, leave connected until prompted for external UART:
 Arduino D1 / TX / PB6  <->  Arduino D0 / RX / PB7
 UART loopback
 
@@ -128,6 +130,8 @@ board RJ45 CN14 <-> host PC Ethernet port
 host interface defaults to enp0s31f6
 keep the cable connected initially; the Ethernet qualifier will prompt for one unplug/replug cycle
 ```
+
+For release mode, keep a Linux-accessible 3.3 V TTL serial adapter ready. When prompted after the existing loopbacks and watchdog tests, remove jumper A before connecting the adapter TX to PB7/D0, RX to PB6/D1 and GND to GND. See [UART external qualification](uart.md#external-usart1-load-qualification-38).
 
 The Ethernet case uses raw Layer-2 frames and needs no IPv4/IPv6 address, DHCP or other network stack.
 
@@ -349,7 +353,7 @@ It does not imply production dual-core lifecycle/HSEM/shared-memory coordination
 
 ## Release qualification gate
 
-The **single release-mode campaign** is the manual release authority. Before a v0.2.0 candidate is promoted from `develop` to `main`, run `stm32h755_test_campaign.sh --release --clean` (plus the STM32CubeH7 root and host Ethernet interface). It must finish with **49 passes, zero failures and exit code zero** for the current v0.2.0 feature candidate (40 established hardware/static acceptance cases + 2 HSEM physical cases + 1 autonomous CM4 boot case + 2 per-core IWDG reboot/reset-reason cases + 4 host contracts). Independent CM4 boot is now registered in the single campaign but is **not physically qualified until the exact candidate passes on the board**. The release archive includes all corresponding logs and a SHA-256 file; retain both. A future feature release must update the single campaign's expected count and cases as its scope expands. **v0.1.0 historically passed 40 physical/static cases; it is not retrospectively requalified as 44.**
+The **single release-mode campaign** remains the manual release authority. Before promotion from `develop` to `main`, run `stm32h755_test_campaign.sh --release --clean` with the STM32CubeH7 root, host Ethernet interface and external UART device. The new candidate requires **50 passes, zero failures and exit code zero**. Keep the evidence archive and SHA-256 file. Historical acceptance counts belong to their exact source trees: 40 for v0.1.0, 49 plus the separate gated-boot proof for the previous v0.2.0 increment. CI and earlier evidence do not qualify the new external UART case.
 
 Release automation begins only after promotion. Successful `main` CI reads the root `VERSION` file, creates `v<VERSION>` when that tag does not already exist, and launches packaging automatically.
 

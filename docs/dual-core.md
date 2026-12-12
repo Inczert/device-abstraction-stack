@@ -67,7 +67,7 @@ script logs both, the actual `SYSCFG.UR1.BCM4` option-bit state, initial
 RCC request state and final heartbeat.
 
 The normal release campaign does **not** change option bytes, and still
-expects **49** test passes. On a controlled bench with `BOOT_CM4=0`
+expected **49** test passes on PR #43 (now 50 with the external UART candidate). On a controlled bench with `BOOT_CM4=0`
 preconfigured, run **development-only**:
 
 ```bash
@@ -103,7 +103,7 @@ and refuses a false PASS.
 
 After collecting the focused evidence, **restore the original option
 bytes** (`BOOT_CM4=1` on the previously tested NUCLEO), re-read them to
-verify and rerun the complete **49-case `--release --clean` campaign**
+verify and rerun the complete **`--release --clean` campaign at the current registered count**
 on the unchanged final source tree. Keep both profile archives and
 their SHA-256 checksums. The gated-boot evidence qualifies software-only
 CPU2 release; the full campaign checks there was no regression after
@@ -162,7 +162,7 @@ Bytes** view, confirm that **BCM7 remains enabled**, set **only BCM4 to
 disabled**, apply/verify the write, and power-cycle if needed to load the
 new nonvolatile setting. Read option bytes again and confirm that the
 firmware measures `BOOT_CM4=0`. On completion, restore **BCM4=1** and verify
-the previous option-byte record before running the full 49-case campaign.
+the previous option-byte record before running the full release campaign.
 
 Changing CPU2's boot address, RDP, BOR, watchdog mode, or any unrelated
 option bytes is outside this qualification procedure.
@@ -195,3 +195,11 @@ CubeProgrammer version or GUI and preserve both before/after dumps.
 Reference: ST community issue, "CubeProgrammer v2.23.0: STM32H757 dual-core
 option bytes ... do not exist" (posted 30 September 2026); ST moderator
 confirmed a known issue on 2 October 2026.
+
+## Final PR #43 evidence (2026-12-12)
+
+Both boot profiles passed on `51a40665b1fbd76a3e2df29769e8bd8086e41515`:
+1/1 gated and 49/49 full regression after restoring BCM4=1. Merged as
+`3c04dce2fe52b36da5e4f2f3f9e965b0d1919f4b` with identical Git tree.
+The external UART fixture adds one new release case, without changing
+this dual-core protocol. Keep historical and new evidence distinct.

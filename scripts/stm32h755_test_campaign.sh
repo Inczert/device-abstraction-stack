@@ -15,6 +15,8 @@ SKIP_BUILD=0
 RELEASE_MODE=0
 WATCHDOG_DEBUG=0
 CM4_BOOT_DEBUG=0
+UART_EXTERNAL_DEBUG=0
+UART_DEVICE="${DAS_UART_DEVICE:-}"
 OPENOCD_PID=""
 GDB_BIN=""
 PASS_COUNT=0
@@ -49,6 +51,8 @@ Options:
   --cm4-boot-gated        Development-only CM7-controlled CM4 boot proof.
                           REQUIRES BOOT_CM4=0 preconfigured by the operator;
                           refuses autoboot, NEVER writes option bytes.
+  --uart-device DEV       External 3.3V TTL serial device (required in release mode).
+  --uart-external-debug   Run only external USART1 load qualification (development).
   --no-build              Reuse existing CM7/CM4 hardware, time, clock, button,
                           UART, SPI, I2C, DMA/cache, timer/PWM, FPU, and custom-link ELFs.
                           The Ethernet installed-package qualifier is still rebuilt.
@@ -57,6 +61,7 @@ Options:
 Environment alternatives:
   STM32_CUBE_H7_DIR=/path/to/STM32CubeH7
   DAS_ETH_IFACE=<linux-interface>
+  DAS_UART_DEVICE=/dev/serial/by-id/<adapter>
 USAGE
 }
 
@@ -71,6 +76,8 @@ while [[ $# -gt 0 ]]; do
     --release) RELEASE_MODE=1; shift ;;
     --watchdog-debug) WATCHDOG_DEBUG=1; shift ;;
     --cm4-boot-gated) CM4_BOOT_DEBUG=1; shift ;;
+    --uart-device) UART_DEVICE="$2"; shift 2 ;;
+    --uart-external-debug) UART_EXTERNAL_DEBUG=1; shift ;;
     --no-build) SKIP_BUILD=1; shift ;;
     -h|--help) usage; exit 0 ;;
     --*) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
@@ -91,21 +98,26 @@ if (( CLEAN != 0 && SKIP_BUILD != 0 )); then
   echo "--clean and --no-build cannot be used together" >&2
   exit 2
 fi
-if (( WATCHDOG_DEBUG != 0 && (RELEASE_MODE != 0 || CM4_BOOT_DEBUG != 0) )) ||
-   (( CM4_BOOT_DEBUG != 0 && RELEASE_MODE != 0 )); then
-  echo 'Focused CM4 boot and watchdog modes cannot combine with --release or each other' >&2
+if (( WATCHDOG_DEBUG + CM4_BOOT_DEBUG + UART_EXTERNAL_DEBUG + RELEASE_MODE > 1 )); then
+  echo 'Focused modes cannot combine with --release or each other' >&2
   exit 2
 fi
 if (( WATCHDOG_DEBUG != 0 )); then EXPECTED_PASS_COUNT=2; fi
-if (( CM4_BOOT_DEBUG != 0 )); then EXPECTED_PASS_COUNT=1; fi
+if (( CM4_BOOT_DEBUG != 0 || UART_EXTERNAL_DEBUG != 0 )); then EXPECTED_PASS_COUNT=1; fi
+if (( RELEASE_MODE != 0 || UART_EXTERNAL_DEBUG != 0 )); then
+  [[ -n "$UART_DEVICE" && -c "$UART_DEVICE" && -r "$UART_DEVICE" && -w "$UART_DEVICE" ]] || {
+    echo "Provide an accessible external 3.3V TTL adapter with --uart-device /dev/serial/by-id/..." >&2
+    exit 2
+  }
+fi
 if (( RELEASE_MODE != 0 )); then
   if (( CLEAN == 0 || SKIP_BUILD != 0 )); then
     echo "Release qualification requires --clean and forbids --no-build" >&2
     exit 2
   fi
   # 40 baseline static/physical + 2 HSEM + 1 autonomous boot +
-  # 2 per-core IWDG reset sequences; plus four host contracts.
-  EXPECTED_PASS_COUNT=49
+  # 2 per-core IWDG reset sequences; plus four host contracts and external UART.
+  EXPECTED_PASS_COUNT=50
 fi
 
 need() {
@@ -143,7 +155,7 @@ if (( RELEASE_MODE != 0 )); then
     exit 2
   fi
 fi
-[[ -d "/sys/class/net/$ETH_IFACE" ]] || {
+(( UART_EXTERNAL_DEBUG != 0 )) || [[ -d "/sys/class/net/$ETH_IFACE" ]] || {
   echo "Network interface not found: $ETH_IFACE" >&2
   echo "Use --eth-iface <linux-interface> or DAS_ETH_IFACE to override the default." >&2
   ip -br link >&2 || true
@@ -225,7 +237,7 @@ trap 'exit 143' TERM
 {
   echo "DAS STM32H755 dual-core hardware campaign"
   echo "Expected acceptance passes: $EXPECTED_PASS_COUNT"
-  echo "Qualification mode: $([[ "$RELEASE_MODE" == 1 ]] && echo RELEASE || { [[ "$WATCHDOG_DEBUG" == 1 ]] && echo WATCHDOG_DEBUG || { [[ "$CM4_BOOT_DEBUG" == 1 ]] && echo CM4_BOOT_GATED || echo DEVELOPMENT; }; })"
+  echo "Qualification mode: $([[ "$RELEASE_MODE" == 1 ]] && echo RELEASE || { [[ "$WATCHDOG_DEBUG" == 1 ]] && echo WATCHDOG_DEBUG || { [[ "$CM4_BOOT_DEBUG" == 1 ]] && echo CM4_BOOT_GATED || { [[ "$UART_EXTERNAL_DEBUG" == 1 ]] && echo UART_EXTERNAL || echo DEVELOPMENT; }; }; })"
   echo "UTC start: $(date -u +'%Y-%m-%dT%H:%M:%SZ')"
   echo "Repository: $ROOT_DIR"
   if command -v git >/dev/null 2>&1; then
@@ -246,7 +258,8 @@ trap 'exit 143' TERM
   echo "Safety: CM7 IWDG1 and CM4 IWDG2 reboot + software reset causes (no new wiring)"
   echo "Dual-core: autonomous CM4 boot/HSEM notification (no new wiring)"
   echo "HSEM qualification: CM7 and CM4 physical lock/release/notification (no new fixture)"
-  echo "Persistent UART fixture: Arduino D1/TX/PB6 <-> Arduino D0/RX/PB7"
+  echo "External UART adapter: ${UART_DEVICE:-not configured}"
+  echo "Initial UART fixture: Arduino D1/TX/PB6 <-> Arduino D0/RX/PB7"
   echo "Persistent SPI fixture: Arduino D11/MOSI/PB5 <-> Arduino D12/MISO/PA6"
   echo "Persistent I2C SCL fixture: Arduino D15/PB8 <-> Zio D69/PF14 (CN9 pin 19)"
   echo "Persistent I2C SDA fixture: Arduino D14/PB9 <-> Zio D68/PF15 (CN9 pin 21)"
@@ -261,6 +274,7 @@ trap 'exit 143' TERM
     sha256sum "$ROOT_DIR/scripts/gdb/stm32h755_dual_boot_case.gdb" 2>/dev/null || true
     sha256sum "$ROOT_DIR/scripts/gdb/stm32h755_hsem_case.gdb" 2>/dev/null || true
     sha256sum "$ROOT_DIR/scripts/gdb/stm32h755_uart_case.gdb" 2>/dev/null || true
+    sha256sum "$ROOT_DIR/scripts/gdb/stm32h755_uart_external_setup.gdb" "$ROOT_DIR/scripts/gdb/stm32h755_uart_external_state.gdb" "$ROOT_DIR/scripts/host/stm32h755_uart_external.py" 2>/dev/null || true
     sha256sum "$ROOT_DIR/scripts/gdb/stm32h755_spi_case.gdb" 2>/dev/null || true
     sha256sum "$ROOT_DIR/scripts/gdb/stm32h755_i2c_case.gdb" 2>/dev/null || true
     sha256sum "$ROOT_DIR/scripts/gdb/stm32h755_dma_case.gdb" 2>/dev/null || true
@@ -332,6 +346,8 @@ CM7_HSEM_ELF="$BUILD_DIR/tests/hardware/stm32h755/das_stm32h755_hsem_test.elf"
 CM7_HSEM_MAP="$BUILD_DIR/tests/hardware/stm32h755/das_stm32h755_hsem_test.map"
 CM7_UART_ELF="$BUILD_DIR/tests/hardware/stm32h755/das_stm32h755_uart_test.elf"
 CM7_UART_MAP="$BUILD_DIR/tests/hardware/stm32h755/das_stm32h755_uart_test.map"
+UART_EXTERNAL_ELF="$BUILD_DIR/tests/hardware/stm32h755/das_stm32h755_uart_external_test.elf"
+UART_EXTERNAL_MAP="$BUILD_DIR/tests/hardware/stm32h755/das_stm32h755_uart_external_test.map"
 CM7_SPI_ELF="$BUILD_DIR/tests/hardware/stm32h755/das_stm32h755_spi_test.elf"
 CM7_SPI_MAP="$BUILD_DIR/tests/hardware/stm32h755/das_stm32h755_spi_test.map"
 CM7_I2C_ELF="$BUILD_DIR/tests/hardware/stm32h755/das_stm32h755_i2c_test.elf"
@@ -377,6 +393,7 @@ ARTIFACTS=(
   "$CM7_HSEM_ELF" "$CM7_HSEM_MAP" "$CM4_HSEM_ELF" "$CM4_HSEM_MAP"
   "$CM7_ELF" "$CM7_MAP" "$CM7_TIME_ELF" "$CM7_TIME_MAP"
   "$CM7_UART_ELF" "$CM7_UART_MAP" "$CM7_SPI_ELF" "$CM7_SPI_MAP"
+  "$UART_EXTERNAL_ELF" "$UART_EXTERNAL_MAP"
   "$CM7_I2C_ELF" "$CM7_I2C_MAP" "$CM7_DMA_ELF" "$CM7_DMA_MAP"
   "$CM7_FPU_ELF" "$CM7_FPU_MAP" "$CM7_TIMER_ELF" "$CM7_TIMER_MAP"
   "$CLOCK_ELF" "$CLOCK_MAP" "$BUTTON_ELF" "$BUTTON_MAP"
@@ -406,6 +423,7 @@ copy_pair "$CM7_DUAL_BOOT_ELF" "$CM7_DUAL_BOOT_MAP" das_stm32h755_cm7_dual_boot_
 copy_pair "$CM7_WD_ELF" "$CM7_WD_MAP" das_stm32h755_cm7_watchdog_test
 copy_pair "$CM7_HSEM_ELF" "$CM7_HSEM_MAP" das_stm32h755_cm7_hsem_test
 copy_pair "$CM7_UART_ELF" "$CM7_UART_MAP" das_stm32h755_cm7_uart_test
+copy_pair "$UART_EXTERNAL_ELF" "$UART_EXTERNAL_MAP" das_stm32h755_uart_external_test
 copy_pair "$CM7_SPI_ELF" "$CM7_SPI_MAP" das_stm32h755_cm7_spi_test
 copy_pair "$CM7_I2C_ELF" "$CM7_I2C_MAP" das_stm32h755_cm7_i2c_test
 copy_pair "$CM7_DMA_ELF" "$CM7_DMA_MAP" das_stm32h755_cm7_dma_test
@@ -461,7 +479,7 @@ initial_hardware_setup() {
 
 === Initial hardware setup ===
 1. Connect the NUCLEO-H755ZI-Q through the ST-LINK USB connection.
-2. Connect jumper A and LEAVE IT CONNECTED for the entire campaign:
+2. Connect jumper A (remove only when prompted for external UART):
      Arduino D1 / TX / PB6  <->  Arduino D0 / RX / PB7
 3. Connect jumper B and LEAVE IT CONNECTED for the entire campaign:
      Arduino D11 / MOSI / PB5  <->  Arduino D12 / MISO / PA6
@@ -543,6 +561,34 @@ run_simple_case() {
     record "$label" FAIL
     return 1
   fi
+}
+
+run_uart_external_case() {
+  local label="CM7 UART external load"
+  # Ensure CPU2 cannot run a stale peripheral/watchdog image after reset.
+  if ! rearm_core_image "CM4" "$CM4_ELF" 3334; then
+    record "$label" FAIL
+    return 1
+  fi
+  wait_for_enter "External UART: REMOVE D1-D0 loopback. Connect 3.3V TTL adapter TX to D0/PB7, RX to D1/PB6, GND to GND. No power wire. Device: $UART_DEVICE."
+  if ! run_gdb "$UART_EXTERNAL_ELF" 3333 "$LOG_DIR/uart_external_setup.log" \
+      -x "$ROOT_DIR/scripts/gdb/stm32h755_uart_external_setup.gdb"; then
+    record "$label" FAIL
+    return 1
+  fi
+  local host_ok=0 target_ok=0
+  if timeout 100s python3 "$ROOT_DIR/scripts/host/stm32h755_uart_external.py" \
+      --device "$UART_DEVICE" 2>&1 | tee "$LOG_DIR/uart_external_host.log"; then
+    if grep -Fxq 'HOST UART EXTERNAL: PASS' "$LOG_DIR/uart_external_host.log"; then host_ok=1; fi
+  fi
+  if run_gdb "$UART_EXTERNAL_ELF" 3333 "$LOG_DIR/uart_external_state.log" \
+      -x "$ROOT_DIR/scripts/gdb/stm32h755_uart_external_state.gdb"; then target_ok=1; fi
+  if (( host_ok && target_ok )); then
+    record "$label" PASS
+    return 0
+  fi
+  record "$label" FAIL
+  return 1
 }
 
 run_dma_case() {
@@ -814,7 +860,7 @@ if (( RELEASE_MODE != 0 )); then
   release_host_preflight || exit 1
 fi
 
-if (( WATCHDOG_DEBUG == 0 && CM4_BOOT_DEBUG == 0 )); then
+if (( WATCHDOG_DEBUG == 0 && CM4_BOOT_DEBUG == 0 && UART_EXTERNAL_DEBUG == 0 )); then
 # Host/static qualification. These deliberately do not require the board.
 check_layout "STM32H755 CM7 memory layout" "$LOG_DIR/cm7_memory_layout.log" \
   --core cm7 "$CM7_ELF" "$CM7_MAP" || exit 1
@@ -858,6 +904,11 @@ if ! grep -q "Listening on port 3333 for gdb connections" "$OPENOCD_LOG" || \
   exit 1
 fi
 
+if (( UART_EXTERNAL_DEBUG != 0 )); then
+  run_uart_external_case || exit 1
+  exit 0
+fi
+
 if (( CM4_BOOT_DEBUG != 0 )); then
   # Requires user-prepared BOOT_CM4=0. The GDB case reads SYSCFG->UR1
   # and refuses to PASS if CPU2 still autoboots. No option-byte writes.
@@ -873,7 +924,7 @@ if (( WATCHDOG_DEBUG != 0 )); then
   rearm_core_image "CM4" "$CM4_ELF" 3334 || exit 1
 fi
 
-if (( WATCHDOG_DEBUG == 0 && CM4_BOOT_DEBUG == 0 )); then
+if (( WATCHDOG_DEBUG == 0 && CM4_BOOT_DEBUG == 0 && UART_EXTERNAL_DEBUG == 0 )); then
 probe_core "CM7 OpenOCD probe" "$CM7_ELF" 3333 0xc27 || exit 1
 probe_core "CM4 OpenOCD probe" "$CM4_ELF" 3334 0xc24 || exit 1
 run_simple_case "CM7 monotonic timebase" "$CM7_TIME_ELF" 3333 \
@@ -983,6 +1034,9 @@ fi
 if (( WATCHDOG_DEBUG != 0 )); then exit 0; fi
 
 # Ethernet reprograms the board after the deliberate IWDG system reset.
+if (( RELEASE_MODE != 0 )); then
+  run_uart_external_case || exit 1
+fi
 run_ethernet_case || exit 1
 
 if (( PASS_COUNT != EXPECTED_PASS_COUNT )); then

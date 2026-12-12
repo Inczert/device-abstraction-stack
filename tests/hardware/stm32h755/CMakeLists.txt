@@ -229,3 +229,21 @@ if(DAS_CORE STREQUAL "cm7")
     set_target_properties(das_stm32h755_button_test PROPERTIES SUFFIX ".elf")
     add_dependencies(das_stm32h755_hw_test das_stm32h755_button_test)
 endif()
+
+# CM7 external USART1 traffic fixture (test-only instrumentation).
+if(DAS_CORE STREQUAL "cm7")
+    add_executable(das_stm32h755_uart_external_test uart_external_firmware.c)
+    target_link_libraries(das_stm32h755_uart_external_test PRIVATE das::das)
+    target_include_directories(das_stm32h755_uart_external_test PRIVATE
+        "${DAS_CMSIS_CORE_INCLUDE}" "${DAS_CMSIS_DEVICE_INCLUDE}")
+    target_compile_definitions(das_stm32h755_uart_external_test PRIVATE ${DAS_CORE_DEFINE} STM32H755xx)
+    target_compile_features(das_stm32h755_uart_external_test PRIVATE c_std_11)
+    target_compile_options(das_stm32h755_uart_external_test PRIVATE
+        -Wall -Wextra -Werror -ffreestanding -fno-builtin)
+    target_link_options(das_stm32h755_uart_external_test PRIVATE
+        -nostartfiles --specs=nosys.specs -Wl,--gc-sections
+        -Wl,--unresolved-symbols=report-all
+        -Wl,-Map=${CMAKE_CURRENT_BINARY_DIR}/das_stm32h755_uart_external_test.map)
+    set_target_properties(das_stm32h755_uart_external_test PROPERTIES SUFFIX ".elf")
+    add_dependencies(das_stm32h755_hw_test das_stm32h755_uart_external_test)
+endif()

@@ -37,17 +37,18 @@ git -C /path/to/STM32CubeH7 rev-parse HEAD
    ./scripts/stm32h755_test_campaign.sh \
        /path/to/STM32CubeH7 \
        --release --clean \
-       --eth-iface <linux-interface>
+       --eth-iface <linux-interface> \
+       --uart-device /dev/serial/by-id/<adapter>
    ```
 
-   The `--release` mode verifies clean DAS/CubeH7 Git trees and refuses `--no-build`. One command rebuilds CM7/CM4, runs four host/API regression cases and **all 45 registered static/physical acceptance cases** (40 baseline + 2 HSEM + 1 autonomous CM4 boot + 2 CM7/CM4 IWDG reboot/reset-cause), including UART interrupt-buffering/overflow, FPU and Ethernet (focused scripts are invoked internally as needed, not manually). For the current v0.2.0 feature candidate:
+   The `--release` mode verifies clean DAS/CubeH7 Git trees and refuses `--no-build`. One command rebuilds CM7/CM4, runs four host/API regression cases and **all 46 registered static/physical acceptance cases** (40 baseline + 2 HSEM + 1 autonomous CM4 boot + 2 CM7/CM4 IWDG reboot/reset-cause + 1 external UART), including UART interrupt-buffering/overflow, FPU and Ethernet (focused scripts are invoked internally as needed, not manually). For the current v0.2.0 feature candidate:
 
 5. require exactly:
 
    ```text
-   PASS: 49
+   PASS: 50
    FAIL: 0
-   EXPECTED: 49
+   EXPECTED: 50
    OVERALL: PASS
    Exit code: 0
    ```

@@ -21,7 +21,7 @@ static uint8_t storage[RX_SIZE];
 typedef struct {
     uint32_t magic, ready, complete, error, core_hz, baud;
     uint32_t rx_checked, tx_sent, overflow_stored, overflow_dropped;
-    uint32_t recovery_checked, hardware_errors, peak_sample;
+    uint32_t recovery_checked, after_error_checked, hardware_errors, peak_sample;
     uint32_t load_ms, load_irq_calls, load_irq_cycles, load_irq_max;
     uint32_t load_fg_cycles, load_fg_max;
 } external_evidence_t;
@@ -191,8 +191,7 @@ int main(void) {
     g_external.hardware_errors = s.hardware_errors;
     const uint32_t dropped = s.bytes_dropped, stored = s.bytes_stored;
     ack(0xa5u);
-    uint32_t after_error = 0u;
-    receive(RECOVERY_SIZE, 0x74u, &after_error, 0);
+    receive(RECOVERY_SIZE, 0x74u, &g_external.after_error_checked, 0);
     s = stats();
     if (s.hardware_errors != g_external.hardware_errors ||
         s.bytes_dropped != dropped || s.bytes_stored - stored != RECOVERY_SIZE ||

@@ -114,6 +114,13 @@ int main(void) {
         if (before.boot_requested || box->cm4_early_seen != 0u) fail(8u);
         g_das_boot_evidence.pre_request_quiet = 1u;
     }
+    /* Discard any response/notification produced from retained SRAM before
+     * the observation window. CPU2 has had the window to re-arm on zero. */
+    box->response = 0u;
+    box->cm4_done = 0u;
+    box->cm4_heartbeat = 0u;
+    if (das_hsem_clear_notification(HSEM_CHANNEL) != DAS_OK) fail(1u);
+    __DMB();
     box->challenge = CHALLENGE;
     __DMB();
     g_das_boot_evidence.boot_request = das_secondary_core_request_boot();
@@ -155,28 +162,39 @@ int main(void) {
      * must stay absent until CPU1 writes RCC BOOT_C2.
      */
     while (box->magic != BOOT_MAGIC) { __NOP(); }
-    /* Keep publishing presence while CM7 builds its mailbox. A CM4 that
-     * starts very early may have observed a stale magic from a prior reset;
-     * CM7 can overwrite its first early_seen store during reinitialization.
+    /*
+     * SRAM3 survives system reset. A stale challenge may be visible before
+     * CPU1 initializes the mailbox. Never permanently leave the responder:
+     * re-arm on the zero challenge held throughout CPU1's observation
+     * window, and keep publishing presence even after a stale response.
      */
-    do {
+    if (das_hsem_init() != DAS_OK) {
+        for (;;) { __NOP(); }
+    }
+    bool responded = false;
+    for (;;) {
+        if (box->magic != BOOT_MAGIC || box->challenge != CHALLENGE) {
+            responded = false;
+            box->cm4_early_seen = 1u;
+            __DMB();
+            continue;
+        }
         box->cm4_early_seen = 1u;
         __DMB();
-        __NOP();
-    } while (box->challenge != CHALLENGE);
-    if (das_hsem_init() != DAS_OK ||
-        das_hsem_try_acquire(HSEM_CHANNEL) != DAS_OK) {
-        for (;;) { __NOP(); }
+        if (!responded) {
+            if (das_hsem_try_acquire(HSEM_CHANNEL) != DAS_OK) continue;
+            box->response = RESPONSE;
+            box->cm4_heartbeat = 1u;
+            __DMB();
+            if (das_hsem_release(HSEM_CHANNEL) != DAS_OK) {
+                for (;;) { __NOP(); }
+            }
+            box->cm4_done = 1u;
+            __DMB();
+            responded = true;
+        }
+        ++box->cm4_heartbeat;
     }
-    box->response = RESPONSE;
-    box->cm4_heartbeat = 1u;
-    __DMB();
-    if (das_hsem_release(HSEM_CHANNEL) != DAS_OK) {
-        for (;;) { __NOP(); }
-    }
-    box->cm4_done = 1u;
-    __DMB();
-    for (;;) { ++box->cm4_heartbeat; }
 }
 #else
 #error "Autonomous boot fixture requires STM32H755 CM7 or CM4"

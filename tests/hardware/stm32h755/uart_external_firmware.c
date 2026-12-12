@@ -23,12 +23,13 @@ typedef struct {
     uint32_t rx_checked, tx_sent, overflow_stored, overflow_dropped;
     uint32_t recovery_checked, after_error_checked, hardware_errors, peak_sample;
     uint32_t load_ms, load_irq_calls, load_irq_cycles, load_irq_max;
+    uint32_t load_stored, load_dropped, load_errors, load_remaining;
     uint32_t load_fg_cycles, load_fg_max;
     uint32_t load_stack_sample_bytes;
 } external_evidence_t;
 volatile external_evidence_t g_external = {.magic = UINT32_C(0x55415258)};
 static volatile uint32_t irq_calls, irq_cycles, irq_max, irq_min_msp;
-extern uint8_t __StackTop;
+extern uint8_t __StackTop, __StackLimit;
 static uint32_t fg_min_msp;
 
 /* Explicit fixture-only override: forward every event to the real DAS
@@ -155,12 +156,19 @@ int main(void) {
     g_external.load_irq_max = irq_max;
     const uint32_t min_msp = irq_min_msp < fg_min_msp ? irq_min_msp : fg_min_msp;
     const uint32_t stack_top = (uint32_t)(uintptr_t)&__StackTop;
-    if (min_msp >= stack_top) fail(29u);
+    if (min_msp >= stack_top || min_msp < (uint32_t)(uintptr_t)&__StackLimit) fail(29u);
     g_external.load_stack_sample_bytes = stack_top - min_msp;
+    g_external.load_stored = s.bytes_stored;
+    g_external.load_dropped = s.bytes_dropped;
+    g_external.load_errors = s.hardware_errors;
+    g_external.load_remaining = (uint32_t)s.bytes_available;
     if (s.bytes_stored != LOAD_SIZE || s.bytes_dropped ||
         s.hardware_errors || s.bytes_available ||
         !g_external.load_irq_calls || !g_external.load_irq_cycles ||
         !g_external.load_ms) fail(19u);
+    /* 32 KiB at 115200 8N1 requires ~2844 ms on the wire. Reject
+     * implausibly fast and overly paced transfers, not just data loss. */
+    if (g_external.load_ms < 2700u || g_external.load_ms > 3500u) fail(30u);
 
     restart_ring();
     ack(0xa2u);

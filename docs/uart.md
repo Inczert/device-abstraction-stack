@@ -167,7 +167,8 @@ and the wired `--eth-iface`. Expected release count is 50; focused count is 1.
 No physical acceptance is claimed until both host and GDB logs pass.
 
 The host and firmware use deterministic indexed byte patterns at 115200 8N1:
-32 KiB sustained RX, 384 bytes into a 256-byte undrained ring (exactly 128
+32 KiB sustained RX (target elapsed 2700–3500 ms, at least 9362 B/s over the
+measured phase including the initial ACK and host turnaround), 384 bytes into a 256-byte undrained ring (exactly 128
 dropped and original prefix preserved), 512-byte recovery without resetting
 the ring, BREAK injection and 512-byte post-error recovery, and 4 KiB TX.
 Each phase has a finite deadline. Host uses Linux termios and no pip packages.

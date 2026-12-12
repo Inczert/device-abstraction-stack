@@ -24,9 +24,12 @@ typedef struct {
     uint32_t recovery_checked, after_error_checked, hardware_errors, peak_sample;
     uint32_t load_ms, load_irq_calls, load_irq_cycles, load_irq_max;
     uint32_t load_fg_cycles, load_fg_max;
+    uint32_t load_stack_sample_bytes;
 } external_evidence_t;
 volatile external_evidence_t g_external = {.magic = UINT32_C(0x55415258)};
-static volatile uint32_t irq_calls, irq_cycles, irq_max;
+static volatile uint32_t irq_calls, irq_cycles, irq_max, irq_min_msp;
+extern uint8_t __StackTop;
+static uint32_t fg_min_msp;
 
 /* Explicit fixture-only override: forward every event to the real DAS
  * backend. Measured interval excludes exception entry/exit and includes
@@ -34,6 +37,8 @@ static volatile uint32_t irq_calls, irq_cycles, irq_max;
 extern void das_stm32h755_uart1_rx_service(void);
 void USART1_IRQHandler(void) {
     const uint32_t begin = DWT->CYCCNT;
+    const uint32_t msp = __get_MSP();
+    if (msp < irq_min_msp) irq_min_msp = msp;
     das_stm32h755_uart1_rx_service();
     const uint32_t elapsed = DWT->CYCCNT - begin;
     ++irq_calls;
@@ -83,6 +88,10 @@ static void receive(uint32_t count, uint32_t seed,
     *checked = 0u;
     while (*checked < count) {
         const uint32_t begin = DWT->CYCCNT;
+        if (measure) {
+            const uint32_t msp = __get_MSP();
+            if (msp < fg_min_msp) fg_min_msp = msp;
+        }
         const das_uart_rx_stats_t s = stats();
         if (measure && s.bytes_available > g_external.peak_sample)
             g_external.peak_sample = (uint32_t)s.bytes_available;
@@ -135,6 +144,7 @@ int main(void) {
     receive(1u, 0xa1u, &sync, 0);
     restart_ring();
     irq_calls = irq_cycles = irq_max = 0u;
+    irq_min_msp = fg_min_msp = UINT32_MAX;
     const uint32_t begin = das_time_now_ms();
     ack(0xa1u);
     receive(LOAD_SIZE, 0x31u, &g_external.rx_checked, 1);
@@ -143,6 +153,10 @@ int main(void) {
     g_external.load_irq_calls = irq_calls;
     g_external.load_irq_cycles = irq_cycles;
     g_external.load_irq_max = irq_max;
+    const uint32_t min_msp = irq_min_msp < fg_min_msp ? irq_min_msp : fg_min_msp;
+    const uint32_t stack_top = (uint32_t)(uintptr_t)&__StackTop;
+    if (min_msp >= stack_top) fail(29u);
+    g_external.load_stack_sample_bytes = stack_top - min_msp;
     if (s.bytes_stored != LOAD_SIZE || s.bytes_dropped ||
         s.hardware_errors || s.bytes_available ||
         !g_external.load_irq_calls || !g_external.load_irq_cycles ||

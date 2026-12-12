@@ -131,7 +131,8 @@ Focused qualifier (for **development/debugging only**):
 **Release qualification must use one command**, not this focused script:
 
 ```bash
-./scripts/stm32h755_test_campaign.sh /path/to/STM32CubeH7 --release --clean
+./scripts/stm32h755_test_campaign.sh /path/to/STM32CubeH7 --release --clean \
+  --uart-device /dev/serial/by-id/<adapter>
 ```
 
 The full campaign invokes the **same** CM7/CM4 UART firmware and GDB verifier as acceptance cases; the verifier checks v0.2.0 try-read/write, IRQ-buffered RX, overflow and ownership guards. Both UART logs are included in the single evidence archive alongside all other peripherals.
@@ -181,3 +182,7 @@ total CPU utilization (foreground timing can include interrupt preemption).
 Entry/exit overhead and higher-priority preemption affect measurements.
 No analytical WCET, stack bound, simultaneous bidirectional saturation,
 Pi-specific integration or HardRT scheduling claim is made.
+
+The fixture also records a sampled MSP depth from the configured linker stack top
+at the foreground loop and UART ISR entry. This is a lower bound on observed
+stack use, not a watermark or a worst-case stack requirement.

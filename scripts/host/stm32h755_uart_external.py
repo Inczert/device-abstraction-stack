@@ -67,6 +67,7 @@ def expect(fd, expected):
 def configure(fd):
     tty.setraw(fd)
     attrs = termios.tcgetattr(fd)
+    attrs[0] &= ~(termios.IXON | termios.IXOFF | termios.IXANY)
     attrs[2] &= ~(termios.PARENB | termios.CSTOPB | termios.CSIZE |
                   getattr(termios, "CRTSCTS", 0))
     attrs[2] |= termios.CS8 | termios.CREAD | termios.CLOCAL
